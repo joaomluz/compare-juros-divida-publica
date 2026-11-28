@@ -1,0 +1,539 @@
+<meta charset="utf-8">
+<title>Smartphones vs. Juros da Dívida</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  /* Layout: um quadro de vídeo (16:9 ou 9:16) desenhado em canvas, com os controles logo abaixo. Visual escuro único, de propósito. */
+  :root {
+    color-scheme: dark;
+    --bg: #0D1420;
+    --bg-2: #151F30;
+    --line: #26344B;
+    --fg: #EEF1F6;
+    --muted: #8C99AE;
+    --gold: #F2B84B;
+    --red: #E5533C;
+    --font-display: "Archivo", "Arial Narrow", system-ui, sans-serif;
+    --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  html, body { background: var(--bg); color: var(--fg); }
+  body {
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.5;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  main {
+    max-width: 1240px;
+    margin-inline: auto;
+    padding-block: 20px 40px;
+    display: grid;
+    gap: 16px;
+  }
+  .stage {
+    width: min(100%, calc(74vh * var(--arn, 1.7778)));
+    aspect-ratio: var(--ar, 16 / 9);
+    max-width: 100%;
+    margin-inline: auto;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    width: min(100%, calc(74vh * var(--arn, 1.7778)));
+    min-width: min(100%, 560px);
+    margin-inline: auto;
+  }
+  button {
+    font: 500 14px/1 var(--font-body);
+    color: var(--fg);
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 9px 14px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--muted); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  button[disabled] { opacity: .5; cursor: default; }
+  button.primary { background: var(--gold); color: #1A1406; border-color: var(--gold); font-weight: 600; min-width: 112px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--bg-2); color: var(--fg); }
+  .scrub { flex: 1 1 220px; display: flex; align-items: center; gap: 10px; min-width: 0; }
+  input[type="range"] { flex: 1; min-width: 0; accent-color: var(--gold); }
+  .time { font: 400 13px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .note {
+    width: min(100%, calc(74vh * var(--arn, 1.7778)));
+    min-width: min(100%, 560px);
+    margin-inline: auto;
+    color: var(--muted);
+    font-size: 13px;
+    max-width: 100%;
+  }
+  .note strong { color: var(--fg); font-weight: 500; }
+  #rec-status { font: 400 13px var(--font-mono); color: var(--red); }
+</style>
+
+<main>
+  <div class="stage" id="stage">
+    <canvas id="cv" width="1920" height="1080" aria-label="Animação em escala real: um quadrado dourado de R$ 6 milhões, a compra de smartphones, ao lado de 200.833 quadrados vermelhos do mesmo tamanho, que somam R$ 1,205 trilhão em juros nominais da dívida pública."></canvas>
+  </div>
+
+  <div class="controls">
+    <button class="primary" id="play" type="button">Pausar</button>
+    <button id="restart" type="button">Recomeçar</button>
+    <div class="scrub">
+      <input id="scrub" type="range" min="0" max="26" step="0.01" value="0" aria-label="Posição da animação">
+      <span class="time" id="time">0,0 s</span>
+    </div>
+    <div class="seg" role="group" aria-label="Formato do quadro">
+      <button id="fmt-169" type="button" aria-pressed="true">16:9</button>
+      <button id="fmt-916" type="button" aria-pressed="false">9:16</button>
+    </div>
+    <button id="rec" type="button" hidden>Exportar .mp4</button>
+    <span id="rec-status" hidden></span>
+  </div>
+
+  <p class="note" id="note">
+    <strong>Escala verdadeira em todos os quadros:</strong> cada quadrado vale R$ 6 milhões e todos têm o mesmo tamanho, então a área é proporcional ao valor.
+    Smartphones para o Congresso: R$ 6 milhões. Juros nominais da dívida pública em 12 meses: R$ 1,205 trilhão. R$ 1,205 trilhão ÷ R$ 6 milhões = 200.833 vezes.
+    <span id="rec-hint" hidden>Para exportar em .mp4, abra esta página no Chrome, no Edge ou no Safari atualizado.</span>
+  </p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js"></script>
+<script>
+(() => {
+  // ---------- Dados ----------
+  const DATA = { phones: 6e6, juros: 1.205e12 };
+  const PERIODO = 'em 12 meses';
+  const RATIO = DATA.juros / DATA.phones;          // 200.833,33
+  const N = Math.floor(RATIO);                     // 200.833 quadrados inteiros
+  const FRAC = RATIO - N;                          // + 1/3 de quadrado (R$ 2 milhões)
+
+  const css = getComputedStyle(document.documentElement);
+  const tok = n => css.getPropertyValue(n).trim();
+  const C = { bg: tok('--bg'), fg: tok('--fg'), muted: tok('--muted'), gold: tok('--gold'), red: tok('--red'), line: tok('--line') };
+  const FD = tok('--font-display'), FB = tok('--font-body'), FM = tok('--font-mono');
+
+  // ---------- Layouts ----------
+  const LAYOUTS = {
+    '169': {
+      W: 1920, H: 1080,
+      cap: { cx: 960, y: 70, w: 1400, size: 44, lh: 58, pre: 36, num: 120 },
+      sq: { x: 260, y: 350, w: 1400, h: 670, cs0: 110, gold: 'left', red: 'above', lift: 130 }
+    },
+    '916': {
+      W: 1080, H: 1920,
+      cap: { cx: 540, y: 200, w: 920, size: 46, lh: 60, pre: 34, num: 150 },
+      sq: { x: 80, y: 660, w: 920, h: 920, cs0: 110, gold: 'above', red: 'below', lift: 220 }
+    }
+  };
+  let L = LAYOUTS['169'];
+
+  // ---------- Linha do tempo ----------
+  // Um único crescimento contínuo dos quadrados vermelhos, de SQ.first até SQ.first + SQ.growDur.
+  const SQ = { gold: 0.4, cam: 6.6, first: 7.2, growDur: 15 };
+  const END = SQ.first + SQ.growDur;
+  const CAPS = [
+    { t: 0.2, text: 'Este quadrado vale R$ 6 milhões: a compra de smartphones para o Congresso.' },
+    { t: 3.2, text: 'Quantas vezes os juros da dívida pública são maiores que isso?', strong: true },
+    { t: SQ.cam - 0.2, text: 'Cada quadrado vermelho, do mesmo tamanho, é mais R$ 6 milhões pagos em juros da dívida pública.' },
+    { t: SQ.first + 5, text: 'Todos os quadrados têm o mesmo tamanho. Só a quantidade muda.' },
+    { t: SQ.first + 10, text: 'Mil quadrados já seriam R$ 6 bilhões. E não para por aí.' },
+    { t: END + 0.2, big: 'final' }
+  ];
+  const TOTAL = END + 6.5;
+
+  // ---------- Utilidades ----------
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+  const eio = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  const eout = t => 1 - Math.pow(1 - t, 3);
+  const nf = (n, o) => n.toLocaleString('pt-BR', o);
+  function fmtPx(h) {
+    if (h >= 100) return nf(Math.round(h)) + ' px';
+    return nf(h, { maximumFractionDigits: 1 }) + ' px';
+  }
+
+  // ---------- Desenho ----------
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const hasLS = 'letterSpacing' in ctx;
+  function spacing(px) { if (hasLS) ctx.letterSpacing = px + 'px'; }
+
+  function wrap(text, maxW) {
+    const words = text.split(' ');
+    const lines = []; let line = '';
+    for (const w of words) {
+      const test = line ? line + ' ' + w : w;
+      if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; }
+      else line = test;
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  function captionAt(t) {
+    let idx = -1;
+    for (let i = 0; i < CAPS.length; i++) if (CAPS[i].t <= t) idx = i;
+    if (idx < 0) return null;
+    const dt = t - CAPS[idx].t;
+    if (dt < 0.25 && idx > 0) return { c: CAPS[idx - 1], a: 1 - dt / 0.25 };
+    if (dt < 0.25) return null;
+    return { c: CAPS[idx], a: clamp((dt - 0.25) / 0.35, 0, 1) };
+  }
+
+  function drawCaption(t, contentTop) {
+    const r = captionAt(t);
+    if (!r) return;
+    // legenda centralizada, logo acima dos quadrados (sobe junto quando o bloco cresce)
+    const { cx, w, size, pre: ps, num } = L.cap;
+    const GAPC = 44;
+    ctx.globalAlpha = r.a;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    if (r.c.big) {
+      ctx.fillStyle = C.fg;
+      ctx.font = `400 ${ps}px ${FB}`;
+      const intro = r.c.big === 'intro';
+      const pre = intro ? 'Os juros da dívida pública ' + PERIODO + ' equivalem a' : 'Para cada quadrado de smartphones,';
+      const post = intro ? 'vezes esse valor.' : 'quadrados de juros.';
+      const pl = wrap(pre, w);
+      const po = wrap(post, w);
+      const hgt = ps + (pl.length - 1) * (ps + 10) + num + ps + 14 + (po.length - 1) * (ps + 10) + 10;
+      const y = Math.max(L.cap.y, contentTop - GAPC - hgt);
+      pl.forEach((ln, i) => ctx.fillText(ln, cx, y + ps + i * (ps + 10)));
+      const yb = y + ps + (pl.length - 1) * (ps + 10) + num;
+      ctx.fillStyle = C.red;
+      ctx.font = `800 ${num}px ${FD}`;
+      ctx.fillText(nf(N), cx, yb);
+      ctx.fillStyle = C.fg;
+      ctx.font = `400 ${ps}px ${FB}`;
+      po.forEach((ln, i) => ctx.fillText(ln, cx, yb + ps + 14 + i * (ps + 10)));
+    } else {
+      ctx.fillStyle = C.fg;
+      ctx.font = r.c.strong ? `800 ${Math.round(size * 1.15)}px ${FD}` : `400 ${size}px ${FB}`;
+      const s = r.c.strong ? Math.round(size * 1.15) : size;
+      const lines = wrap(r.c.text, w);
+      const hgt = s + 20 + (lines.length - 1) * (s + 14) + 10;
+      const y = Math.max(L.cap.y, contentTop - GAPC - hgt);
+      lines.forEach((ln, i) => ctx.fillText(ln, cx, y + s + 20 + i * (s + 14)));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------- Quadrados ----------
+  const TILE = 128, CELL = 110, GAP = (TILE - CELL) / TILE;
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = TILE;
+  const tctx = tile.getContext('2d');
+  tctx.fillStyle = C.red;
+  tctx.fillRect(0, 0, CELL, CELL);
+  let redPat = null;
+
+  function sqState(t) {
+    const gu = clamp((t - SQ.gold) / 0.8, 0, 1);
+    const ap = eio(clamp((t - SQ.cam) / 0.8, 0, 1));
+    const gr = clamp((t - SQ.first) / SQ.growDur, 0, 1);
+    // Lado do bloco cresce em escala logarítmica, sem nenhuma parada:
+    // começa um a um, acelera continuamente e só desacelera no final.
+    let n = 0, side = 0;
+    if (gr >= 1) { n = N; side = Math.sqrt(RATIO); }
+    else if (gr > 0) {
+      const f = 1 - Math.pow(1 - gr, 1.6);
+      side = Math.exp(Math.log(Math.sqrt(RATIO)) * f);
+      n = Math.min(N, Math.floor(side * side));
+    }
+    // câmera reserva um bloco de 5×5 no início e depois acompanha o bloco, sem quinas
+    const camSide = Math.sqrt(side * side + 25);
+    return { gu, ap, n, side: camSide, frac: gr >= 1 ? FRAC : 0 };
+  }
+
+  function drawSquares(t) {
+    const q = sqState(t);
+    const R = L.sq;
+    // câmera: enquadra o quadrado dourado + espaço + bloco vermelho (em unidades de quadrado)
+    const Wc = 1 + q.ap * (1 + q.side), Hcl = 1 + q.ap * (q.side - 1);
+    const cs = Math.min(R.cs0, R.w / Wc, R.h / Hcl);
+    // enquanto o conjunto é pequeno, sobe um pouco para que legenda + quadrados fiquem centralizados no quadro
+    const fill = (Hcl * cs) / R.h;
+    const ox = R.x + (R.w - Wc * cs) / 2, oy = R.y + (R.h - Hcl * cs) / 2 - (1 - fill) * R.lift;
+    const gE = GAP * smooth(3, 6, cs);
+    const inner = cs * (1 - gE);
+
+    // quadrado dourado: smartphones
+    if (q.gu > 0) {
+      const gs = inner * eout(q.gu);
+      ctx.fillStyle = C.gold;
+      ctx.fillRect(ox + (inner - gs) / 2, oy + (inner - gs) / 2, gs, gs);
+    }
+
+    // quadrados vermelhos: juros, preenchidos em camadas que formam um quadrado
+    const bx = ox + 2 * cs, by = oy;
+    let rows = 0;
+    if (q.n > 0) {
+      let m = Math.floor(Math.sqrt(q.n));
+      while ((m + 1) * (m + 1) <= q.n) m++;
+      while (m * m > q.n) m--;
+      const rem = q.n - m * m;
+      const rects = [[bx, by, m * cs, m * cs]];
+      if (rem > 0) rects.push([bx + m * cs, by, cs, Math.min(rem, m) * cs]);
+      if (rem > m) rects.push([bx, by + m * cs, (rem - m) * cs, cs]);
+      rows = m + (rem > m ? 1 : 0);
+      const solid = 1 - smooth(3, 6, cs);
+      if (solid < 1) {
+        if (!redPat) redPat = ctx.createPattern(tile, 'repeat');
+        redPat.setTransform(new DOMMatrix().translate(bx, by).scale(cs / TILE));
+        ctx.fillStyle = redPat;
+        rects.forEach(r => ctx.fillRect(r[0], r[1], r[2], r[3]));
+      }
+      if (solid > 0) {
+        ctx.globalAlpha = solid;
+        ctx.fillStyle = C.red;
+        rects.forEach(r => ctx.fillRect(r[0], r[1], r[2], r[3]));
+        ctx.globalAlpha = 1;
+      }
+      if (q.frac > 0) {
+        // o terço de quadrado que sobra (R$ 2 milhões)
+        const m2 = Math.floor(Math.sqrt(N)), r = N - m2 * m2;
+        const fx = r < m2 ? bx + m2 * cs : bx + (r - m2) * cs;
+        const fy = r < m2 ? by + r * cs : by + m2 * cs;
+        ctx.fillStyle = C.red;
+        ctx.fillRect(fx, fy, inner * q.frac, inner);
+      }
+    }
+
+    // rótulos
+    ctx.textBaseline = 'alphabetic';
+    // no fim, os rótulos passam a mostrar o valor bruto, por extenso
+    const fin = smooth(END + 0.2, END + 0.9, t);
+    const both = (a, draw) => {
+      if (fin < 1) { ctx.globalAlpha = a * (1 - fin); draw(false); }
+      if (fin > 0) { ctx.globalAlpha = a * fin; draw(true); }
+    };
+    if (q.gu > 0) {
+      both(q.gu, raw => {
+        const v = raw ? 'R$ 6.000.000' : 'R$ 6 milhões';
+        ctx.fillStyle = C.gold;
+        if (R.gold === 'left') {
+          const cy = oy + inner / 2;
+          ctx.textAlign = 'right';
+          ctx.font = `800 30px ${FD}`;
+          ctx.fillText(v + ' →', ox - 18, cy + 2);
+          ctx.font = `400 18px ${FB}`;
+          ctx.fillStyle = C.muted;
+          ctx.fillText('1 quadrado · smartphones', ox - 18, cy + 28);
+        } else {
+          ctx.textAlign = 'left';
+          ctx.font = `800 28px ${FD}`;
+          ctx.fillText('↓ ' + v + ' · smartphones', ox, oy - 18);
+        }
+      });
+    }
+    if (q.n > 0) {
+      both(clamp(q.n / 3, 0, 1), raw => {
+        if (raw) return; // no fim o contador some: o número já está no título
+        ctx.textAlign = 'left';
+        ctx.fillStyle = C.red;
+        ctx.font = `800 34px ${FD}`;
+        const txt = raw
+          ? nf(N) + ' quadrados de juros'
+          : nf(q.n) + (q.n === 1 ? ' quadrado de juros' : ' quadrados de juros');
+        if (R.red === 'above') ctx.fillText(txt, bx, by - 20);
+        else ctx.fillText(txt, bx, by + rows * cs + 44);
+      });
+    }
+    // destaque final: valor bruto dos juros, grande, sobre o bloco vermelho
+    if (fin > 0 && q.n > 0) {
+      const side = Math.sqrt(RATIO) * cs;
+      const ccx = bx + side / 2, ccy = by + side / 2;
+      const rise = (1 - eout(fin)) * 24;
+      ctx.globalAlpha = fin;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = C.fg;
+      let fs = 130;
+      ctx.font = `800 ${fs}px ${FD}`;
+      const tw = ctx.measureText('R$ 1,205 trilhão').width;
+      if (tw > side * 0.86) { fs = Math.floor(fs * side * 0.86 / tw); ctx.font = `800 ${fs}px ${FD}`; }
+      ctx.fillText('R$ 1,205 trilhão', ccx, ccy + fs * 0.35 + rise);
+      ctx.font = `500 ${Math.round(fs * 0.3)}px ${FB}`;
+      ctx.fillText('em juros da dívida pública ' + PERIODO, ccx, ccy + fs * 0.35 + fs * 0.5 + rise);
+    }
+    ctx.globalAlpha = 1;
+    // topo do conjunto, contando os rótulos que ficam acima dos quadrados
+    return { cs, n: q.n, frac: q.frac, top: oy - 56 };
+  }
+
+  function draw(t) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, L.W, L.H);
+    const sq = drawSquares(t);
+    drawCaption(t, sq.top);
+  }
+
+  // ---------- Controles ----------
+  const $ = id => document.getElementById(id);
+  const playBtn = $('play'), scrub = $('scrub'), timeEl = $('time');
+  scrub.max = TOTAL.toFixed(2);
+  let t = 0, playing = false, last = null, exporting = false;
+
+  function setPlaying(v) {
+    playing = v;
+    playBtn.textContent = playing ? 'Pausar' : (t >= TOTAL ? 'Assistir de novo' : 'Reproduzir');
+  }
+  playBtn.addEventListener('click', () => {
+    if (exporting) return;
+    if (!playing && t >= TOTAL) t = 0;
+    setPlaying(!playing);
+  });
+  $('restart').addEventListener('click', () => { if (exporting) return; t = 0; setPlaying(true); });
+  scrub.addEventListener('input', () => { if (exporting) return; t = parseFloat(scrub.value); setPlaying(false); });
+  document.addEventListener('keydown', e => {
+    if (e.key === ' ' && (e.target === document.body || e.target === cv)) { e.preventDefault(); playBtn.click(); }
+  });
+
+  function setLayout(key) {
+    L = LAYOUTS[key];
+    cv.width = L.W; cv.height = L.H;
+    redPat = null;
+    document.documentElement.style.setProperty('--ar', `${L.W} / ${L.H}`);
+    document.documentElement.style.setProperty('--arn', String(L.W / L.H));
+    $('fmt-169').setAttribute('aria-pressed', key === '169');
+    $('fmt-916').setAttribute('aria-pressed', key === '916');
+  }
+  $('fmt-169').addEventListener('click', () => { if (!exporting) setLayout('169'); });
+  $('fmt-916').addEventListener('click', () => { if (!exporting) setLayout('916'); });
+
+  // ---------- Exportar .mp4 ----------
+  // Renderiza quadro a quadro (60 fps) com WebCodecs e monta o MP4 com mp4-muxer:
+  // mais rápido que tempo real e sem perder quadros.
+  const FPS = 60;
+  const expBtn = $('rec'), expStatus = $('rec-status');
+  const hasWebCodecs = typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined' && !!window.Mp4Muxer;
+  expBtn.hidden = !hasWebCodecs;
+  $('rec-hint').hidden = hasWebCodecs;
+  const dlPromise = (window.claude && window.claude.use) ? Promise.resolve(window.claude.use('downloads')).catch(() => null) : Promise.resolve(null);
+  const controlsEls = () => [expBtn, playBtn, $('restart'), scrub, $('fmt-169'), $('fmt-916')];
+  function status(msg, err) {
+    expStatus.hidden = false;
+    expStatus.textContent = msg;
+    expStatus.style.color = err ? 'var(--red)' : 'var(--muted)';
+  }
+  const tick = () => new Promise(r => setTimeout(r, 0));
+
+  async function pickCodec(w, h) {
+    for (const codec of ['avc1.64002a', 'avc1.640033', 'avc1.4d002a', 'avc1.42002a']) {
+      const cfg = { codec, width: w, height: h, bitrate: 12e6, framerate: FPS, avc: { format: 'avc' } };
+      try { const s = await VideoEncoder.isConfigSupported(cfg); if (s.supported) return cfg; } catch (e) {}
+    }
+    return null;
+  }
+
+  async function saveFile(blob, filename) {
+    const dl = await dlPromise;
+    if (dl) {
+      try { await dl.save({ filename, data: blob }); return 'Vídeo salvo.'; }
+      catch (e) {
+        if (e && e.code === 'declined') return 'Download cancelado.';
+        throw new Error('o download não está disponível aqui.');
+      }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    return 'Vídeo salvo.';
+  }
+
+  expBtn.addEventListener('click', async () => {
+    if (exporting) return;
+    exporting = true;
+    setPlaying(false);
+    controlsEls().forEach(b => b.disabled = true);
+    try {
+      const cfg = await pickCodec(L.W, L.H);
+      if (!cfg) throw new Error('este navegador não gera H.264. Use o Chrome, o Edge ou o Safari atualizado.');
+      const muxer = new Mp4Muxer.Muxer({
+        target: new Mp4Muxer.ArrayBufferTarget(),
+        video: { codec: 'avc', width: L.W, height: L.H },
+        fastStart: 'in-memory'
+      });
+      let encErr = null;
+      const enc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => { encErr = e; } });
+      enc.configure(cfg);
+      const total = Math.ceil((TOTAL + 1) * FPS);   // +1 s parado no quadro final
+      for (let i = 0; i <= total; i++) {
+        if (encErr) throw encErr;
+        t = Math.min(TOTAL, i / FPS);
+        draw(t);
+        const vf = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        enc.encode(vf, { keyFrame: i % (FPS * 2) === 0 });
+        vf.close();
+        while (enc.encodeQueueSize > 8) await tick();
+        if (i % 15 === 0) { status('Exportando… ' + Math.round(100 * i / total) + '%'); await tick(); }
+      }
+      await enc.flush();
+      enc.close();
+      if (encErr) throw encErr;
+      muxer.finalize();
+      const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
+      status('Pronto: ' + nf(blob.size / 1048576, { maximumFractionDigits: 1 }) + ' MB. Salvando…');
+      status(await saveFile(blob, `smartphones-vs-juros-${L.W}x${L.H}.mp4`));
+    } catch (e) {
+      status('Não foi possível exportar: ' + ((e && e.message) || e), true);
+    } finally {
+      exporting = false;
+      controlsEls().forEach(b => b.disabled = false);
+      setPlaying(false);
+    }
+  });
+
+  function frame(now) {
+    if (!exporting) {
+      if (playing) {
+        if (last != null) t += Math.min(0.1, (now - last) / 1000);
+        last = now;
+        if (t >= TOTAL) { t = TOTAL; setPlaying(false); }
+      } else last = null;
+      draw(t);
+    }
+    if (document.activeElement !== scrub) scrub.value = t.toFixed(2);
+    timeEl.textContent = nf(t, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' s / ' + nf(TOTAL, { maximumFractionDigits: 1 }) + ' s';
+    requestAnimationFrame(frame);
+  }
+
+  // Início
+  setLayout('169');
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fontsReady = Promise.all([
+    document.fonts.load(`800 52px ${FD}`),
+    document.fonts.load(`400 30px ${FB}`),
+    document.fonts.load(`600 24px ${FB}`),
+    document.fonts.load(`500 20px ${FM}`)
+  ]).catch(() => {});
+  Promise.race([fontsReady, new Promise(r => setTimeout(r, 2000))]).then(() => {
+    if (reduce) { t = TOTAL; setPlaying(false); }
+    else { t = 0; setPlaying(true); }
+    requestAnimationFrame(frame);
+  });
+
+  // Para inspeção
+  window.__anim = { seek: v => { t = v; setPlaying(false); }, TOTAL, setLayout, n: v => sqState(v).n };
+})();
+</script>

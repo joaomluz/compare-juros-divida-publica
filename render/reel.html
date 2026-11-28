@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Reel juros da dívida</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  /* Mesma identidade de smartphones-vs-juros.html. A página só desenha; quem avança o relógio é o render (src/render.ts). */
+  :root {
+    --bg: #0D1420; --bg-2: #151F30; --line: #26344B; --fg: #EEF1F6; --muted: #8C99AE; --gold: #F2B84B; --red: #E5533C;
+    --font-display: "Archivo", "Arial Narrow", system-ui, sans-serif;
+    --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  html, body { margin: 0; background: var(--bg); }
+  canvas { display: block; width: 100vw; height: auto; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<script>
+(() => {
+  const state = (window.__reel = { ready: false, error: null });
+  try {
+    const R = window.__REEL__;
+    if (!R) throw new Error('window.__REEL__ ausente: esta página é aberta pelo render (npm run video).');
+    const D = R.data;
+    const W = R.width, H = R.height;
+
+    // ---------- Dados ----------
+    const RATIO = D.juros / D.valor;
+    const N = Math.floor(RATIO);
+    const FRAC = RATIO - N;
+    const S = Object.fromEntries(R.scenes.map(s => [s.id, s]));
+    const Q = S.quadrado.start;                   // fim do cartão de título
+    const END = S.final.start;                    // fim do crescimento, início do resultado
+    const SQ = { gold: Q + 0.35, cam: S.escala.start + 0.2, first: S.escala.start + 0.8 };
+    SQ.growDur = Math.max(1, END - SQ.first);
+
+    const CTA = S.cta ? S.cta.start : Infinity;   // cena final de chamada
+    const CAPS = R.scenes.filter(s => s.id !== 'titulo' && s.id !== 'cta').map(s => s.id === 'final'
+      ? { t: s.start + 0.2, big: s.display.split('|') }
+      : { t: s.start + (s.id === 'quadrado' ? 0.25 : 0), text: s.display, strong: s.id === 'pergunta' });
+
+    const css = getComputedStyle(document.documentElement);
+    const tok = n => css.getPropertyValue(n).trim();
+    const C = { bg: tok('--bg'), fg: tok('--fg'), muted: tok('--muted'), gold: tok('--gold'), red: tok('--red'), line: tok('--line') };
+    const FD = tok('--font-display'), FB = tok('--font-body'), FM = tok('--font-mono');
+
+    // ---------- Layout 9:16 (área segura dos Reels: nada importante nos 150 px de cima nem abaixo de ~1560) ----------
+    const L = {
+      cx: W / 2, tw: 900,
+      cap: { size: 52, gap: 44, top: 200 },
+      sq: { x: 90, y: 600, w: 900, h: 780, cs0: 110, lift: 200 }
+    };
+
+    // ---------- Utilidades ----------
+    const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+    const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+    const eio = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const eout = t => 1 - Math.pow(1 - t, 3);
+    const nf = n => n.toLocaleString('pt-BR');
+
+    const cv = document.getElementById('cv');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+
+    function wrap(text, maxW) {
+      const words = text.split(' ');
+      const lines = []; let line = '';
+      for (const w of words) {
+        const test = line ? line + ' ' + w : w;
+        if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; }
+        else line = test;
+      }
+      if (line) lines.push(line);
+      return lines;
+    }
+    /** Fonte que cabe na largura, reduzindo até `min`. */
+    function fit(text, weight, size, family, maxW, min) {
+      let s = size;
+      ctx.font = `${weight} ${s}px ${family}`;
+      while (s > min && ctx.measureText(text).width > maxW) { s -= 2; ctx.font = `${weight} ${s}px ${family}`; }
+      return s;
+    }
+
+    // ---------- Cartão de título (abertura) ----------
+    // logo do veículo (data URL vindo do render), carregado antes de a página ficar pronta
+    let LOGO_IMG = null;
+    const logoReady = new Promise(res => {
+      if (!D.logo) return res();
+      const img = new Image();
+      img.onload = () => { LOGO_IMG = img; res(); };
+      img.onerror = () => res();
+      img.src = D.logo;
+    });
+
+    function drawTitleCard(t) {
+      const a = smooth(0, 0.45, t) * (1 - smooth(Q - 0.15, Q + 0.3, t));
+      if (a <= 0) return;
+      ctx.globalAlpha = a;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      // só o título da matéria, grande e centralizado
+      let size = 88;
+      ctx.font = `800 ${size}px ${FD}`;
+      let lines = wrap(D.titulo, 920);
+      while (lines.length > 6 && size > 56) { size -= 4; ctx.font = `800 ${size}px ${FD}`; lines = wrap(D.titulo, 920); }
+      const lh = Math.round(size * 1.1);
+      // referência da matéria embaixo do título: logo do veículo + "Fonte: <veículo> · <data>"
+      const LOGO = 120, hasLogo = !!(LOGO_IMG && LOGO_IMG.naturalWidth);
+      const refH = 60 + (hasLogo ? LOGO + 28 : 0) + 34;
+      const y = Math.round(860 - (lines.length * lh + refH) / 2);
+      const rise = (1 - eout(clamp(t / 0.6, 0, 1))) * 30;
+      ctx.fillStyle = C.fg;
+      lines.forEach((ln, i) => ctx.fillText(ln, L.cx, y + size * 0.82 + i * lh + rise));
+      let ry = y + lines.length * lh + 60 + rise;
+      ctx.globalAlpha = a * smooth(0.35, 0.9, t);
+      if (hasLogo) {
+        // logo num cartão branco arredondado: funciona com ícone escuro ou claro
+        const r = LOGO_IMG.naturalWidth / LOGO_IMG.naturalHeight;
+        const lw = r >= 1 ? LOGO * Math.min(r, 3) : LOGO * r, lhh = r >= 1 ? lw / r : LOGO;
+        const pad = 14, bw = lw + pad * 2, bh = lhh + pad * 2;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(L.cx - bw / 2, ry, bw, bh, 22); else ctx.rect(L.cx - bw / 2, ry, bw, bh);
+        ctx.fill();
+        ctx.save();
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(L.cx - lw / 2, ry + pad, lw, lhh, 14); else ctx.rect(L.cx - lw / 2, ry + pad, lw, lhh);
+        ctx.clip();
+        ctx.drawImage(LOGO_IMG, L.cx - lw / 2, ry + pad, lw, lhh);
+        ctx.restore();
+        ry += bh + 28;
+      }
+      const ref = 'Fonte: ' + D.fonte + (D.data ? ' · ' + D.data : '');
+      ctx.fillStyle = C.muted;
+      fit(ref, 500, 34, FB, 900, 22);
+      ctx.fillText(ref, L.cx, ry + 30);
+      ctx.globalAlpha = 1;
+    }
+
+    // ---------- Chamada final: compartilhe + @ do Instagram ----------
+    function igGlyph(x, y, s, color) {
+      ctx.save();
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = s * 0.09;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, s, s, s * 0.28); else ctx.rect(x, y, s, s);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, s * 0.22, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x + s * 0.77, y + s * 0.23, s * 0.06, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    function drawCta(t) {
+      const a = smooth(CTA, CTA + 0.45, t);
+      if (a <= 0) return;
+      // cobre o resultado com o fundo
+      ctx.globalAlpha = a;
+      ctx.fillStyle = C.bg;
+      ctx.fillRect(0, 0, W, H);
+      const p = eout(clamp((t - CTA) / 0.6, 0, 1));
+      const [texto, handle] = S.cta.display.split('|');
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      let size = 96;
+      ctx.font = `800 ${size}px ${FD}`;
+      let lines = wrap(texto, 900);
+      while (lines.length > 3 && size > 60) { size -= 4; ctx.font = `800 ${size}px ${FD}`; lines = wrap(texto, 900); }
+      const lh = Math.round(size * 1.08);
+      const hs = fit(handle, 800, 56, FD, 820, 30);
+      const icon = Math.round(hs * 1.9);
+      const total = lines.length * lh + 70 + icon + 36 + hs;
+      let y = Math.round(860 - total / 2) + (1 - p) * 30;
+      ctx.fillStyle = C.fg;
+      ctx.font = `800 ${size}px ${FD}`;
+      lines.forEach((ln, i) => ctx.fillText(ln, L.cx, y + size * 0.82 + i * lh));
+      y += lines.length * lh + 40;
+      ctx.fillStyle = C.red;
+      ctx.fillRect(L.cx - 60, y, 120, 8);
+      y += 30;
+      ctx.globalAlpha = a * smooth(CTA + 0.3, CTA + 0.8, t);
+      igGlyph(L.cx - icon / 2, y, icon, C.gold);
+      y += icon + 36;
+      ctx.fillStyle = C.gold;
+      ctx.font = `800 ${hs}px ${FD}`;
+      ctx.fillText(handle, L.cx, y + hs * 0.82);
+      ctx.globalAlpha = 1;
+    }
+
+    // ---------- Legendas ----------
+    function captionAt(t) {
+      let idx = -1;
+      for (let i = 0; i < CAPS.length; i++) if (CAPS[i].t <= t) idx = i;
+      if (idx < 0) return null;
+      const dt = t - CAPS[idx].t;
+      if (dt < 0.25 && idx > 0) return { c: CAPS[idx - 1], a: 1 - dt / 0.25 };
+      if (dt < 0.25) return null;
+      return { c: CAPS[idx], a: clamp((dt - 0.25) / 0.35, 0, 1) };
+    }
+
+    function drawCaption(t, contentTop) {
+      const r = captionAt(t);
+      if (!r) return;
+      const cx = L.cx, w = L.tw, GAPC = L.cap.gap;
+      // no resultado final o título do topo some e a legenda pode subir
+      const top = L.cap.top;
+      const room = contentTop - GAPC - top;
+      ctx.globalAlpha = r.a;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      if (r.c.big) {
+        const [preT, numT, postT] = r.c.big;
+        const ps = 38;
+        ctx.font = `400 ${ps}px ${FB}`;
+        const pl = wrap(preT, w), po = postT ? wrap(postT, w) : [];
+        const num = fit(numT, 800, 170, FD, w, 90);
+        const postH = po.length ? ps + 14 + (po.length - 1) * (ps + 10) : 0;
+        const hgt = ps + (pl.length - 1) * (ps + 10) + num + postH + 10;
+        const y = Math.max(top, contentTop - GAPC - hgt);
+        ctx.fillStyle = C.fg;
+        ctx.font = `400 ${ps}px ${FB}`;
+        pl.forEach((ln, i) => ctx.fillText(ln, cx, y + ps + i * (ps + 10)));
+        const yb = y + ps + (pl.length - 1) * (ps + 10) + num;
+        ctx.fillStyle = C.red;
+        ctx.font = `800 ${num}px ${FD}`;
+        ctx.fillText(numT, cx, yb);
+        ctx.fillStyle = C.fg;
+        ctx.font = `400 ${ps}px ${FB}`;
+        po.forEach((ln, i) => ctx.fillText(ln, cx, yb + ps + 14 + i * (ps + 10)));
+      } else {
+        // reduz a fonte até a legenda caber entre o título e os quadrados
+        let s = r.c.strong ? Math.round(L.cap.size * 1.15) : L.cap.size, lines, hgt;
+        const font = sz => r.c.strong ? `800 ${sz}px ${FD}` : `400 ${sz}px ${FB}`;
+        for (;;) {
+          ctx.font = font(s);
+          lines = wrap(r.c.text, w);
+          hgt = s + 20 + (lines.length - 1) * (s + 14) + 10;
+          if (hgt <= Math.max(room, 120) || s <= 32) break;
+          s -= 2;
+        }
+        const y = Math.max(top, contentTop - GAPC - hgt);
+        ctx.fillStyle = C.fg;
+        lines.forEach((ln, i) => ctx.fillText(ln, cx, y + s + 20 + i * (s + 14)));
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // ---------- Quadrados (escala verdadeira: área proporcional ao valor) ----------
+    const TILE = 128, CELL = 110, GAP = (TILE - CELL) / TILE;
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = TILE;
+    const tctx = tile.getContext('2d');
+    tctx.fillStyle = C.red;
+    tctx.fillRect(0, 0, CELL, CELL);
+    let redPat = null;
+
+    function sqState(t) {
+      const gu = clamp((t - SQ.gold) / 0.8, 0, 1);
+      const ap = eio(clamp((t - SQ.cam) / 0.8, 0, 1));
+      const gr = clamp((t - SQ.first) / SQ.growDur, 0, 1);
+      let n = 0, side = 0;
+      if (gr >= 1) { n = N; side = Math.sqrt(RATIO); }
+      else if (gr > 0) {
+        const f = 1 - Math.pow(1 - gr, 1.6);
+        side = Math.exp(Math.log(Math.sqrt(RATIO)) * f);
+        n = Math.max(1, Math.min(N, Math.floor(side * side)));
+      }
+      const camSide = Math.sqrt(side * side + 25);
+      return { gu, ap, n, side: camSide, frac: gr >= 1 ? FRAC : 0 };
+    }
+
+    function drawSquares(t) {
+      const q = sqState(t);
+      const R2 = L.sq;
+      const Wc = 1 + q.ap * (1 + q.side), Hcl = 1 + q.ap * (q.side - 1);
+      const cs = Math.min(R2.cs0, R2.w / Wc, R2.h / Hcl);
+      const fill = (Hcl * cs) / R2.h;
+      const ox = R2.x + (R2.w - Wc * cs) / 2, oy = R2.y + (R2.h - Hcl * cs) / 2 - (1 - fill) * R2.lift;
+      const gE = GAP * smooth(3, 6, cs);
+      const inner = cs * (1 - gE);
+
+      if (q.gu > 0) {
+        const gs = inner * eout(q.gu);
+        ctx.fillStyle = C.gold;
+        ctx.fillRect(ox + (inner - gs) / 2, oy + (inner - gs) / 2, gs, gs);
+      }
+
+      const bx = ox + 2 * cs, by = oy;
+      let rows = 0;
+      if (q.n > 0) {
+        let m = Math.floor(Math.sqrt(q.n));
+        while ((m + 1) * (m + 1) <= q.n) m++;
+        while (m * m > q.n) m--;
+        const rem = q.n - m * m;
+        const rects = [[bx, by, m * cs, m * cs]];
+        if (rem > 0) rects.push([bx + m * cs, by, cs, Math.min(rem, m) * cs]);
+        if (rem > m) rects.push([bx, by + m * cs, (rem - m) * cs, cs]);
+        rows = m + (rem > m ? 1 : 0);
+        const solid = 1 - smooth(3, 6, cs);
+        if (solid < 1) {
+          if (!redPat) redPat = ctx.createPattern(tile, 'repeat');
+          redPat.setTransform(new DOMMatrix().translate(bx, by).scale(cs / TILE));
+          ctx.fillStyle = redPat;
+          rects.forEach(r => ctx.fillRect(r[0], r[1], r[2], r[3]));
+        }
+        if (solid > 0) {
+          ctx.globalAlpha = solid;
+          ctx.fillStyle = C.red;
+          rects.forEach(r => ctx.fillRect(r[0], r[1], r[2], r[3]));
+          ctx.globalAlpha = 1;
+        }
+        if (q.frac > 0) {
+          const m2 = Math.floor(Math.sqrt(N)), r = N - m2 * m2;
+          const fx = r < m2 ? bx + m2 * cs : bx + (r - m2) * cs;
+          const fy = r < m2 ? by + r * cs : by + m2 * cs;
+          ctx.fillStyle = C.red;
+          ctx.fillRect(fx, fy, inner * q.frac, inner);
+        }
+      }
+
+      // rótulos; no fim o do dourado passa a mostrar o valor por extenso
+      ctx.textBaseline = 'alphabetic';
+      const fin = smooth(END + 0.2, END + 0.9, t);
+      const both = (a, draw) => {
+        if (fin < 1) { ctx.globalAlpha = a * (1 - fin); draw(false); }
+        if (fin > 0) { ctx.globalAlpha = a * fin; draw(true); }
+      };
+      if (q.gu > 0) {
+        both(q.gu, raw => {
+          const v = '↓ ' + (raw ? D.valorCheio : D.valorCurto) + ' · ' + D.item;
+          ctx.fillStyle = C.gold;
+          ctx.textAlign = 'left';
+          // o rótulo pode passar da borda do quadrado dourado, mas não da área segura
+          const maxW = L.sq.x + L.sq.w - ox;
+          fit(v, 800, 30, FD, maxW, 20);
+          ctx.fillText(v, ox, oy - 18);
+        });
+      }
+      if (q.n > 0) {
+        both(clamp(q.n / 3, 0, 1), raw => {
+          if (raw) return;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = C.red;
+          ctx.font = `800 34px ${FD}`;
+          ctx.fillText(nf(q.n) + (q.n === 1 ? ' quadrado de juros' : ' quadrados de juros'), bx, by + rows * cs + 46);
+        });
+      }
+      if (fin > 0 && q.n > 0) {
+        const side = Math.sqrt(RATIO) * cs;
+        const ccx = bx + side / 2, ccy = by + side / 2;
+        const rise = (1 - eout(fin)) * 24;
+        ctx.globalAlpha = fin;
+        ctx.textAlign = 'center';
+        const fs = fit(D.jurosCurto, 800, 130, FD, side * 0.8, 24);
+        const wMain = ctx.measureText(D.jurosCurto).width;
+        const sub = 'em juros da dívida pública ' + D.periodo;
+        const ss = fit(sub, 500, Math.round(fs * 0.4), FB, side * 0.8, 14);
+        const wSub = ctx.measureText(sub).width;
+        // caixa preta atrás do valor dos juros, para dar contraste sobre o vermelho
+        const padX = fs * 0.28, padY = fs * 0.24;
+        const bw = Math.max(wMain, wSub) + padX * 2;
+        const top = ccy - fs * 0.55 + rise - padY;
+        const bh = fs * 0.9 + ss * 1.5 + padY * 2;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(ccx - bw / 2, top, bw, bh, fs * 0.12); else ctx.rect(ccx - bw / 2, top, bw, bh);
+        ctx.fill();
+        ctx.fillStyle = C.fg;
+        ctx.font = `800 ${fs}px ${FD}`;
+        ctx.fillText(D.jurosCurto, ccx, ccy + fs * 0.25 + rise);
+        ctx.font = `500 ${ss}px ${FB}`;
+        ctx.fillText(sub, ccx, ccy + fs * 0.25 + ss * 1.45 + rise);
+      }
+      ctx.globalAlpha = 1;
+      return { top: oy - 60 };
+    }
+
+    function draw(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = C.bg;
+      ctx.fillRect(0, 0, W, H);
+      drawTitleCard(t);
+      const sq = drawSquares(t);
+      drawCaption(t, sq.top);
+      drawCta(t);
+    }
+
+    state.draw = draw;
+    state.frame = (t, quality) => { draw(t); return cv.toDataURL('image/jpeg', quality || 0.92).split(',')[1]; };
+
+    Promise.all([
+      document.fonts.load(`800 80px ${FD}`),
+      document.fonts.load(`700 40px ${FD}`),
+      document.fonts.load(`400 40px ${FB}`),
+      document.fonts.load(`500 40px ${FB}`),
+      document.fonts.load(`400 22px ${FM}`),
+      document.fonts.load(`500 22px ${FM}`),
+      logoReady
+    ]).catch(() => {}).then(() => document.fonts.ready).then(() => {
+      draw(0);
+      state.ready = true;
+    });
+  } catch (e) {
+    state.error = String((e && e.message) || e);
+  }
+})();
+</script>
+</body>
+</html>

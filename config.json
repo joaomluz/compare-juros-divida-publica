@@ -1,0 +1,32 @@
+{
+  "juros": {
+    "valor": 1205000000000,
+    "periodo": "em 12 meses",
+    "fonte": "Banco Central, juros nominais do setor público em 12 meses"
+  },
+  "voz": {
+    "nome": "pt-BR-FranciscaNeural",
+    "velocidade": "+4%"
+  },
+  "video": {
+    "fps": 30,
+    "largura": 1080,
+    "altura": 1920
+  },
+  "musica": {
+    "arquivo": null,
+    "volume": 0.25
+  },
+  "hashtags": [
+    "#dividapublica",
+    "#jurosdadivida",
+    "#gastopublico",
+    "#orcamento",
+    "#economia"
+  ],
+  "cta": {
+    "texto": "Compartilhe essa informação!",
+    "instagram": "@comparandojurosdividapublica",
+    "narracao": "Compartilhe essa informação! E siga a gente no Instagram."
+  }
+}
